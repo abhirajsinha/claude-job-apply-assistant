@@ -123,6 +123,9 @@ Give it your resume. It fills your profile and asks a few questions. Your profil
 
 After setup and after every run, Claude publishes **your own** dashboard as a private Claude artifact: a claude.ai link only you can open unless you share it. It shows applications per day, applications by job site, why jobs were skipped, interviews, offers and rejections, plus a searchable table of every job.
 
+- 📅 **Date filter:** All time, Today, Yesterday, Last 7 days, Last 30 days or a custom range. Every number and chart follows it.
+- 👆 **Click any number to see the list:** click Interviews, Offers, Rejections or Need you (or any bar) to see exactly which companies and roles, with links and notes.
+
 Tell Claude when you hear back (*"I got an interview at Acme"*) and it records it. If Gmail is connected to Claude, it also picks up replies itself, read-only.
 
 <sub>No artifacts connector? You still get the same dashboard as <code>~/job-apply/dashboard.html</code>, which opens in any browser.</sub>

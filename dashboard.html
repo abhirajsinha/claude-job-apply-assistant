@@ -20,6 +20,18 @@ h1{font-size:clamp(28px,5vw,40px);line-height:1.05;margin:0 0 6px;font-weight:70
 .tile,.card{background:var(--surface-1);border:1px solid var(--border);border-radius:10px;padding:14px 16px}
 .tile .k{color:var(--text-secondary);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
 .tile.key{background:var(--slab);border-color:var(--slab);color:#101418}.tile.key .k,.tile.key .n{color:#3a3a2a}
+.tile{font:inherit;color:inherit;text-align:left;width:100%;cursor:pointer;transition:border-color .15s,transform .15s}
+.tile:hover,.tile:focus-visible{border-color:var(--series-1);outline:none;transform:translateY(-1px)}
+.tile.on{box-shadow:0 0 0 2px var(--series-1)}
+.tile .go{font-size:12px;color:var(--series-1);margin-top:4px}
+.tile.key .go{color:#101418;text-decoration:underline}
+[data-bar]{cursor:pointer;border-radius:6px;padding:2px 4px;margin-inline:-4px}
+[data-bar]:hover{background:var(--grid)}
+#chip button{background:var(--slab);color:#101418;border-color:var(--slab);font-weight:600}
+.range{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 14px}
+.range button{border-radius:99px;padding:6px 14px;cursor:pointer}
+.range button.on{background:var(--text-primary);color:var(--surface-1);border-color:var(--text-primary)}
+#custom{display:inline-flex;gap:6px;align-items:center;color:var(--text-secondary)}#custom[hidden]{display:none}
 .tile .v{font-size:28px;font-weight:650;margin-top:2px}
 .tile .n{color:var(--text-secondary);font-size:12px}
 .tile .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:middle}
@@ -47,6 +59,15 @@ td a{color:var(--series-1)}
   <h1>Job search dashboard</h1>
   <p class="sub" id="sub">Built by the /apply skill from ~/job-apply/applications.csv</p>
 
+  <div class="range" role="group" aria-label="Date range">
+    <button type="button" data-r="all" class="on">All time</button>
+    <button type="button" data-r="today">Today</button>
+    <button type="button" data-r="yesterday">Yesterday</button>
+    <button type="button" data-r="7">Last 7 days</button>
+    <button type="button" data-r="30">Last 30 days</button>
+    <button type="button" data-r="custom">Custom</button>
+    <span id="custom" hidden><input type="date" id="from" aria-label="From date"> to <input type="date" id="to" aria-label="To date"></span>
+  </div>
   <div class="tiles" id="tiles"></div>
 
   <div class="grid2">
@@ -59,9 +80,9 @@ td a{color:var(--series-1)}
     <div class="card"><h2>Replies</h2><div id="outcomes"></div></div>
   </div>
 
-  <div class="card">
-    <h2>All jobs</h2>
-    <div class="controls">
+  <div class="card" id="all">
+    <h2 id="alltitle">All jobs</h2>
+    <div class="controls"><span id="chip"></span>
       <input id="q" type="search" placeholder="Search company, role, location" aria-label="Search">
       <select id="fs" aria-label="Status"><option value="">All statuses</option></select>
       <select id="fo" aria-label="Outcome"><option value="">All outcomes</option></select>
@@ -87,16 +108,35 @@ function hideTip(){tip.style.display='none'}
 const count=(a,f)=>a.reduce((m,x)=>{const k=f(x);if(k)m[k]=(m[k]||0)+1;return m},{});
 const low=s=>(s||'').toLowerCase();
 
+const isApplied=r=>low(r.status)=='applied';
+const reason=r=>(r.notes||'other').split(/[:;(]/)[0].trim().toLowerCase();
+const TILEF={applied:['Applied',isApplied],
+  interviews:['Interviews / tests',r=>isApplied(r)&&/interview|assessment/i.test(r.outcome)],
+  offers:['Offers',r=>isApplied(r)&&/offer/i.test(r.outcome)],
+  rejections:['Rejections',r=>isApplied(r)&&/reject/i.test(r.outcome)],
+  replied:['Replied',r=>isApplied(r)&&!!r.outcome&&!/no reply/i.test(r.outcome)],
+  need:['Need you (blocked or shortlisted)',r=>/blocked|shortlist/i.test(r.status)]};
+const BARF={portals:['Applied via',isApplied,r=>r.portal],skips:['Skipped:',r=>low(r.status)=='skipped',reason],
+  outcomes:['Reply:',isApplied,r=>r.outcome||'no reply yet']};
+let PICK=null,PICKKEY='';
+function pick(key,label,fn){PICK=PICKKEY==key?null:{label,fn};PICKKEY=PICK?key:'';table();tilesOn();
+  if(PICK)document.getElementById('all').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}
+function tilesOn(){document.querySelectorAll('.tile').forEach(t=>t.classList.toggle('on',t.dataset.f==PICKKEY))}
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-f]');if(t){const [l,f]=TILEF[t.dataset.f];pick(t.dataset.f,l,f);return}
+  const b=e.target.closest('[data-bar]');if(b){const [l,f,k]=BARF[b.dataset.bar],v=b.dataset.k;pick(b.dataset.bar+'|'+v,l+' '+v,r=>f(r)&&k(r)==v);return}
+  if(e.target.closest('#clear')){PICK=null;PICKKEY='';table();tilesOn()}});
 function tiles(rows){
   const applied=rows.filter(r=>low(r.status)=='applied');
   const o=a=>applied.filter(r=>low(r.outcome).includes(a)).length;
   const interviews=o('interview')+o('assessment'), offers=o('offer'), rejected=o('reject');
   const replied=applied.filter(r=>r.outcome&&!/no reply|^$/i.test(r.outcome)).length;
   const blocked=rows.filter(r=>/blocked|shortlist/i.test(r.status)).length;
-  const t=[['Applied',applied.length,'',''],['Interviews / tests',interviews,'var(--warn)',''],['Offers',offers,'var(--good)',''],
-    ['Rejections',rejected,'var(--bad)',''],['Reply rate',applied.length?Math.round(100*replied/applied.length)+'%':'–','',replied+' of '+applied.length+' replied'],
-    ['Need you',blocked,'','blocked or shortlisted']];
-  document.getElementById('tiles').innerHTML=t.map(([k,v,c,n])=>`<div class="tile${k=='Applied'?' key':''}"><div class="k">${c?`<span class="dot" style="background:${c}"></span>`:''}${k}</div><div class="v">${v}</div>${n?`<div class="n">${n}</div>`:''}</div>`).join('');
+  const t=[['applied','Applied',applied.length,'',''],['interviews','Interviews / tests',interviews,'var(--warn)',''],['offers','Offers',offers,'var(--good)',''],
+    ['rejections','Rejections',rejected,'var(--bad)',''],['replied','Reply rate',applied.length?Math.round(100*replied/applied.length)+'%':'–','',replied+' of '+applied.length+' replied'],
+    ['need','Need you',blocked,'','blocked or shortlisted']];
+  document.getElementById('tiles').innerHTML=t.map(([f,k,v,c,n])=>`<button type="button" class="tile${f=='applied'?' key':''}" data-f="${f}" aria-label="Show ${k} in the table"><div class="k">${c?`<span class="dot" style="background:${c}"></span>`:''}${k}</div><div class="v">${v}</div>${n?`<div class="n">${n}</div>`:''}<div class="go">See list →</div></button>`).join('');
+  tilesOn();
 }
 
 function daily(rows){
@@ -120,7 +160,7 @@ function hbars(id,m,empty){
   const el=document.getElementById(id),e=Object.entries(m).sort((a,b)=>b[1]-a[1]).slice(0,8);
   if(!e.length){el.innerHTML=`<div class="empty">${empty}</div>`;return}
   const max=e[0][1];
-  el.innerHTML=e.map(([k,v])=>`<div class="tt" style="margin:6px 0" data-t="${esc(k)}" data-v="${v}">
+  el.innerHTML=e.map(([k,v])=>`<div class="tt" role="button" tabindex="0" data-bar="${id}" data-k="${esc(k)}" style="margin:6px 0" data-t="${esc(k)}" data-v="${v}">
     <div style="display:flex;justify-content:space-between;font-size:12px"><span>${esc(k)}</span><span style="color:var(--text-secondary)">${v}</span></div>
     <div class="hbar" style="width:${Math.max(2,100*v/max)}%"></div></div>`).join('');
 }
@@ -129,8 +169,10 @@ let ALL=[],sortKey='date',sortDir=-1;
 const COLS=['date','company','role','location','portal','status','outcome','resume','notes'];
 function table(){
   const q=low(document.getElementById('q').value),fs=document.getElementById('fs').value,fo=document.getElementById('fo').value;
-  const rows=ALL.filter(r=>(!fs||r.status==fs)&&(!fo||r.outcome==fo)&&(!q||low(r.company+' '+r.role+' '+r.location+' '+r.notes).includes(q)))
+  const rows=ALL.filter(r=>(!PICK||PICK.fn(r))&&(!fs||r.status==fs)&&(!fo||r.outcome==fo)&&(!q||low(r.company+' '+r.role+' '+r.location+' '+r.notes).includes(q)))
     .sort((a,b)=>sortDir*String(a[sortKey]||'').localeCompare(String(b[sortKey]||'')));
+  document.getElementById('chip').innerHTML=PICK?`<button type="button" id="clear" aria-label="Clear filter">Showing: ${esc(PICK.label)} (${rows.length}) ✕</button>`:'';
+  document.getElementById('alltitle').textContent=PICK?PICK.label:'All jobs';
   document.getElementById('th').innerHTML=COLS.map(c=>`<th data-sort="${c}">${c}${sortKey==c?(sortDir>0?' ▲':' ▼'):''}</th>`).join('');
   document.getElementById('tb').innerHTML=rows.length?rows.map(r=>`<tr>${COLS.map(c=>{let v=esc(r[c]||'');
     if(c=='role'&&/^https?:/.test(r.url))v=`<a href="${esc(r.url)}" target="_blank" rel="noopener">${v||'link'}</a>`;
@@ -138,18 +180,36 @@ function table(){
 }
 document.getElementById('th').addEventListener('click',e=>{const t=e.target.closest('th');if(t)sortBy(t.dataset.sort)});
 function sortBy(k){sortDir=sortKey==k?-sortDir:1;sortKey=k;table()}
-function fill(id,vals){const s=document.getElementById(id),first=s.options[0].outerHTML;s.innerHTML=first+[...new Set(vals.filter(Boolean))].sort().map(v=>`<option>${esc(v)}</option>`).join('')}
+function fill(id,vals){const s=document.getElementById(id),cur=s.value,first=s.options[0].outerHTML;s.innerHTML=first+[...new Set(vals.filter(Boolean))].sort().map(v=>`<option>${esc(v)}</option>`).join('');s.value=cur;if(s.value!=cur)s.value=''}
 
-function render(text){
-  ALL=parseCSV(text);
-  const dates=ALL.map(r=>r.date).filter(Boolean).sort();
-  document.getElementById('sub').textContent=ALL.length?`${ALL.length} jobs reviewed, ${dates[0]} to ${dates[dates.length-1]}`:'No jobs logged yet. Run /apply in Claude Code.';
+let RAW=[],RANGE='all';
+const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const daysAgo=n=>{const d=new Date();d.setDate(d.getDate()-n);return ymd(d)};
+function bounds(){const t=ymd(new Date());
+  if(RANGE=='today')return[t,t,'Today'];
+  if(RANGE=='yesterday'){const y=daysAgo(1);return[y,y,'Yesterday']}
+  if(RANGE=='7')return[daysAgo(6),t,'Last 7 days'];
+  if(RANGE=='30')return[daysAgo(29),t,'Last 30 days'];
+  if(RANGE=='custom'){const f=document.getElementById('from').value||'0000',to=document.getElementById('to').value||'9999';return[f,to,'Custom range']}
+  return['0000','9999','All time']}
+function refresh(){
+  const[f,t,label]=bounds();
+  ALL=RAW.filter(r=>{const d=(r.date||'').slice(0,10);return d>=f&&d<=t});
+  const dates=RAW.map(r=>r.date).filter(Boolean).sort(),applied=ALL.filter(isApplied).length;
+  document.getElementById('sub').textContent=!RAW.length?'No jobs logged yet. Run /apply in Claude Code.':
+    RANGE=='all'?`${RAW.length} jobs reviewed, ${dates[0]} to ${dates[dates.length-1]}`:`${label}: ${applied} applied, ${ALL.length} jobs reviewed`;
   tiles(ALL);daily(ALL);
   hbars('portals',count(ALL.filter(r=>low(r.status)=='applied'),r=>r.portal),'No applications yet');
   hbars('skips',count(ALL.filter(r=>low(r.status)=='skipped'),r=>(r.notes||'other').split(/[:;(]/)[0].trim().toLowerCase()),'Nothing skipped yet');
   hbars('outcomes',count(ALL.filter(r=>low(r.status)=='applied'),r=>r.outcome||'no reply yet'),'No applications yet');
   fill('fs',ALL.map(r=>r.status));fill('fo',ALL.map(r=>r.outcome));table();
 }
+function render(text){RAW=parseCSV(text);refresh()}
+document.querySelector('.range').addEventListener('click',e=>{const b=e.target.closest('[data-r]');if(!b)return;RANGE=b.dataset.r;
+  document.querySelectorAll('.range [data-r]').forEach(x=>x.classList.toggle('on',x==b));
+  document.getElementById('custom').hidden=RANGE!='custom';refresh()});
+['from','to'].forEach(id=>document.getElementById(id).addEventListener('change',refresh));
+document.addEventListener('keydown',e=>{if((e.key=='Enter'||e.key==' ')&&e.target.matches('[data-bar]')){e.preventDefault();e.target.click()}});
 document.addEventListener('mousemove',e=>{const el=e.target.closest&&e.target.closest('.tt');el?showTip(e,el):hideTip()});
 ['q','fs','fo'].forEach(id=>document.getElementById(id).addEventListener('input',table));
 document.getElementById('file').addEventListener('change',e=>{const f=e.target.files[0];if(f)f.text().then(render)});
