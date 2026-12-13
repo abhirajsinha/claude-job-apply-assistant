@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job search dashboard</title>
+<meta name="claude:search" content="A personal job search dashboard built from an application log. Shows applications per day, applications by job site, reasons jobs were skipped, interview and offer counts, and a searchable table of every job reviewed. Like a job application tracker or hiring pipeline report.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+.viz-root{--surface-0:light-dark(#fff,#101418);--surface-1:light-dark(#fff,#161b21);--border:light-dark(#e3e5e8,#2a3038);--text-primary:light-dark(#101418,#eef0f2);--text-secondary:light-dark(#5b636d,#9aa3ad);--grid:light-dark(#eceef0,#232930);--series-1:light-dark(#257de0,#338ced);--slab:#ffd84a;--good:light-dark(#008a17,#0aac23);--warn:light-dark(#b26b00,#d28e05);--bad:light-dark(#c62828,#eb6263)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0}
+.viz-root{min-height:100vh;background:var(--surface-0);color:var(--text-primary);font:15px/1.5 Manrope,system-ui,-apple-system,"Segoe UI",sans-serif;padding:24px;max-width:1180px;margin:0 auto}
+h1{font-size:clamp(28px,5vw,40px);line-height:1.05;margin:0 0 6px;font-weight:700}
+.sub{color:var(--text-secondary);margin:0 0 20px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.tile,.card{background:var(--surface-1);border:1px solid var(--border);border-radius:10px;padding:14px 16px}
+.tile .k{color:var(--text-secondary);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+.tile.key{background:var(--slab);border-color:var(--slab);color:#101418}.tile.key .k,.tile.key .n{color:#3a3a2a}
+.tile .v{font-size:28px;font-weight:650;margin-top:2px}
+.tile .n{color:var(--text-secondary);font-size:12px}
+.tile .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.grid2{display:grid;grid-template-columns:2fr 1fr;gap:12px;margin-bottom:16px}
+@media (max-width:820px){.grid2{grid-template-columns:1fr}}
+.card h2{font-size:14px;margin:0 0 10px}
+svg text{fill:var(--text-secondary);font-size:11px}
+.bar{fill:var(--series-1)}
+.bar:hover,.hbar:hover{opacity:.8}
+.hbar{height:8px;border-radius:4px;background:var(--series-1);margin-top:3px}
+#tip{position:fixed;pointer-events:none;background:var(--surface-1);color:var(--text-primary);border:1px solid var(--border);border-radius:6px;padding:6px 8px;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.15);display:none;z-index:9}
+.controls{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+input,select,button{font:inherit;font-size:16px;min-height:44px;color:var(--text-primary);background:var(--surface-1);border:1px solid var(--border);border-radius:6px;padding:6px 10px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--grid);vertical-align:top}
+th{color:var(--text-secondary);font-weight:600;position:sticky;top:0;background:var(--surface-1);cursor:pointer}
+td a{color:var(--series-1)}
+.tablewrap{max-height:520px;overflow:auto}table{min-width:760px}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;border:1px solid var(--border);font-size:12px;white-space:nowrap}
+.empty{color:var(--text-secondary);padding:30px;text-align:center}
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <h1>Job search dashboard</h1>
+  <p class="sub" id="sub">Built by the /apply skill from ~/job-apply/applications.csv</p>
+
+  <div class="tiles" id="tiles"></div>
+
+  <div class="grid2">
+    <div class="card"><h2>Applications per day</h2><div id="daily"></div></div>
+    <div class="card"><h2>Applied by portal</h2><div id="portals"></div></div>
+  </div>
+
+  <div class="grid2">
+    <div class="card"><h2>Why jobs were skipped</h2><div id="skips"></div></div>
+    <div class="card"><h2>Replies</h2><div id="outcomes"></div></div>
+  </div>
+
+  <div class="card">
+    <h2>All jobs</h2>
+    <div class="controls">
+      <input id="q" type="search" placeholder="Search company, role, location" aria-label="Search">
+      <select id="fs" aria-label="Status"><option value="">All statuses</option></select>
+      <select id="fo" aria-label="Outcome"><option value="">All outcomes</option></select>
+      <label><button type="button" onclick="document.getElementById('file').click()">Load a newer CSV</button>
+      <input id="file" type="file" accept=".csv" hidden></label>
+    </div>
+    <div class="tablewrap"><table><thead><tr id="th"></tr></thead><tbody id="tb"></tbody></table></div>
+  </div>
+  <div id="tip"></div>
+</div>
+
+<!-- Published as a Claude artifact, the page reads its own applications.csv file. Opened as a local file, it uses this embedded copy: the /apply skill pastes applications.csv between these tags at the end of every run (with "</" written as "<\/"). -->
+<script type="text/csv" id="data">
+date,portal,company,role,location,url,status,resume,outcome,notes
+</script>
+
+<script>
+function parseCSV(t){const rows=[];let r=[],f='',q=false;for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c=='"'){if(t[i+1]=='"'){f+='"';i++}else q=false}else f+=c}else if(c=='"')q=true;else if(c==','){r.push(f);f=''}else if(c=='\n'||c=='\r'){if(c=='\r'&&t[i+1]=='\n')i++;r.push(f);f='';if(r.some(x=>x.trim()))rows.push(r);r=[]}else f+=c}r.push(f);if(r.some(x=>x.trim()))rows.push(r);if(!rows.length)return[];const h=rows[0].map(s=>s.trim().toLowerCase());return rows.slice(1).map(a=>Object.fromEntries(h.map((k,i)=>[k,(a[i]||'').trim()])))}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const tip=document.getElementById('tip');
+function showTip(e,el){tip.textContent='';const b=document.createElement('b');b.textContent=el.dataset.t;tip.append(b,document.createElement('br'),el.dataset.v);tip.style.display='block';tip.style.left=Math.min(e.clientX+12,innerWidth-220)+'px';tip.style.top=(e.clientY+12)+'px'}
+function hideTip(){tip.style.display='none'}
+const count=(a,f)=>a.reduce((m,x)=>{const k=f(x);if(k)m[k]=(m[k]||0)+1;return m},{});
+const low=s=>(s||'').toLowerCase();
+
+function tiles(rows){
+  const applied=rows.filter(r=>low(r.status)=='applied');
+  const o=a=>applied.filter(r=>low(r.outcome).includes(a)).length;
+  const interviews=o('interview')+o('assessment'), offers=o('offer'), rejected=o('reject');
+  const replied=applied.filter(r=>r.outcome&&!/no reply|^$/i.test(r.outcome)).length;
+  const blocked=rows.filter(r=>/blocked|shortlist/i.test(r.status)).length;
+  const t=[['Applied',applied.length,'',''],['Interviews / tests',interviews,'var(--warn)',''],['Offers',offers,'var(--good)',''],
+    ['Rejections',rejected,'var(--bad)',''],['Reply rate',applied.length?Math.round(100*replied/applied.length)+'%':'–','',replied+' of '+applied.length+' replied'],
+    ['Need you',blocked,'','blocked or shortlisted']];
+  document.getElementById('tiles').innerHTML=t.map(([k,v,c,n])=>`<div class="tile${k=='Applied'?' key':''}"><div class="k">${c?`<span class="dot" style="background:${c}"></span>`:''}${k}</div><div class="v">${v}</div>${n?`<div class="n">${n}</div>`:''}</div>`).join('');
+}
+
+function daily(rows){
+  const el=document.getElementById('daily');
+  const m=count(rows.filter(r=>low(r.status)=='applied'),r=>r.date.slice(0,10));
+  const days=Object.keys(m).sort().slice(-30);
+  if(!days.length){el.innerHTML='<div class="empty">No applications yet</div>';return}
+  const W=640,H=200,P={l:28,r:8,t:10,b:24},max=Math.max(...days.map(d=>m[d])),bw=(W-P.l-P.r)/days.length;
+  const y=v=>H-P.b-(H-P.t-P.b)*v/max;
+  const ticks=[0,Math.ceil(max/2),max].filter((v,i,a)=>a.indexOf(v)==i);
+  let s=`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Applications per day">`;
+  ticks.forEach(v=>s+=`<line x1="${P.l}" x2="${W-P.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${P.l-6}" y="${y(v)+4}" text-anchor="end">${v}</text>`);
+  days.forEach((d,i)=>{const x=P.l+i*bw+1,h=H-P.b-y(m[d]),w=Math.max(bw-2,2),r=Math.min(4,w/2,h);
+    s+=`<g class="tt" data-t="${esc(d)}" data-v="${m[d]} applied"><rect x="${P.l+i*bw}" y="${P.t}" width="${bw}" height="${H-P.t-P.b}" fill="transparent"/>`+
+    `<path class="bar" d="M${x},${H-P.b} v${-(h-r)} q0,${-r} ${r},${-r} h${w-2*r} q${r},0 ${r},${r} v${h-r} z"/></g>`;
+    if(i%Math.ceil(days.length/6)==0)s+=`<text x="${x+w/2}" y="${H-6}" text-anchor="middle">${esc(d.slice(5))}</text>`});
+  el.innerHTML=s+'</svg>';
+}
+
+function hbars(id,m,empty){
+  const el=document.getElementById(id),e=Object.entries(m).sort((a,b)=>b[1]-a[1]).slice(0,8);
+  if(!e.length){el.innerHTML=`<div class="empty">${empty}</div>`;return}
+  const max=e[0][1];
+  el.innerHTML=e.map(([k,v])=>`<div class="tt" style="margin:6px 0" data-t="${esc(k)}" data-v="${v}">
+    <div style="display:flex;justify-content:space-between;font-size:12px"><span>${esc(k)}</span><span style="color:var(--text-secondary)">${v}</span></div>
+    <div class="hbar" style="width:${Math.max(2,100*v/max)}%"></div></div>`).join('');
+}
+
+let ALL=[],sortKey='date',sortDir=-1;
+const COLS=['date','company','role','location','portal','status','outcome','resume','notes'];
+function table(){
+  const q=low(document.getElementById('q').value),fs=document.getElementById('fs').value,fo=document.getElementById('fo').value;
+  const rows=ALL.filter(r=>(!fs||r.status==fs)&&(!fo||r.outcome==fo)&&(!q||low(r.company+' '+r.role+' '+r.location+' '+r.notes).includes(q)))
+    .sort((a,b)=>sortDir*String(a[sortKey]||'').localeCompare(String(b[sortKey]||'')));
+  document.getElementById('th').innerHTML=COLS.map(c=>`<th data-sort="${c}">${c}${sortKey==c?(sortDir>0?' ▲':' ▼'):''}</th>`).join('');
+  document.getElementById('tb').innerHTML=rows.length?rows.map(r=>`<tr>${COLS.map(c=>{let v=esc(r[c]||'');
+    if(c=='role'&&/^https?:/.test(r.url))v=`<a href="${esc(r.url)}" target="_blank" rel="noopener">${v||'link'}</a>`;
+    if((c=='status'||c=='outcome')&&v)v=`<span class="pill">${v}</span>`;return`<td>${v}</td>`}).join('')}</tr>`).join(''):`<tr><td colspan="${COLS.length}" class="empty">Nothing matches</td></tr>`;
+}
+document.getElementById('th').addEventListener('click',e=>{const t=e.target.closest('th');if(t)sortBy(t.dataset.sort)});
+function sortBy(k){sortDir=sortKey==k?-sortDir:1;sortKey=k;table()}
+function fill(id,vals){const s=document.getElementById(id),first=s.options[0].outerHTML;s.innerHTML=first+[...new Set(vals.filter(Boolean))].sort().map(v=>`<option>${esc(v)}</option>`).join('')}
+
+function render(text){
+  ALL=parseCSV(text);
+  const dates=ALL.map(r=>r.date).filter(Boolean).sort();
+  document.getElementById('sub').textContent=ALL.length?`${ALL.length} jobs reviewed, ${dates[0]} to ${dates[dates.length-1]}`:'No jobs logged yet. Run /apply in Claude Code.';
+  tiles(ALL);daily(ALL);
+  hbars('portals',count(ALL.filter(r=>low(r.status)=='applied'),r=>r.portal),'No applications yet');
+  hbars('skips',count(ALL.filter(r=>low(r.status)=='skipped'),r=>(r.notes||'other').split(/[:;(]/)[0].trim().toLowerCase()),'Nothing skipped yet');
+  hbars('outcomes',count(ALL.filter(r=>low(r.status)=='applied'),r=>r.outcome||'no reply yet'),'No applications yet');
+  fill('fs',ALL.map(r=>r.status));fill('fo',ALL.map(r=>r.outcome));table();
+}
+document.addEventListener('mousemove',e=>{const el=e.target.closest&&e.target.closest('.tt');el?showTip(e,el):hideTip()});
+['q','fs','fo'].forEach(id=>document.getElementById(id).addEventListener('input',table));
+document.getElementById('file').addEventListener('change',e=>{const f=e.target.files[0];if(f)f.text().then(render)});
+const embedded=document.getElementById('data').textContent.replace(/<\\\//g,'</').trim();
+fetch('applications.csv',{cache:'no-store'}).then(r=>r.ok?r.text():Promise.reject()).then(t=>render(t.trim())).catch(()=>render(embedded));
+</script>
+</body>
+</html>

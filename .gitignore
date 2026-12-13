@@ -1,0 +1,5 @@
+# Your personal files belong in ~/job-apply/, never in this repo
+*.pdf
+profile.md
+applications.csv
+.DS_Store
